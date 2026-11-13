@@ -1,0 +1,123 @@
+"""Reusable model definitions and leakage-safe modelling data preparation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pandas as pd
+from sklearn.compose import ColumnTransformer
+from sklearn.dummy import DummyClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+from lfb_demand.features import (
+    add_model_features,
+    add_training_target,
+    chronological_split,
+)
+
+
+NUMERIC_FEATURES = (
+    "incidents_lag_1",
+    "incidents_lag_7",
+    "incidents_lag_14",
+    "incidents_lag_28",
+    "incidents_roll_mean_7",
+    "incidents_roll_std_7",
+    "incidents_roll_mean_28",
+    "incidents_roll_std_28",
+    "fire_share_lag_1",
+    "false_alarm_share_lag_1",
+    "special_service_share_lag_1",
+    "is_weekend",
+)
+
+CATEGORICAL_FEATURES = (
+    "station_ground",
+    "day_of_week",
+    "month",
+)
+
+FEATURE_COLUMNS = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+TARGET_COLUMN = "high_demand"
+
+
+@dataclass(frozen=True)
+class ModelCandidate:
+    """One reproducible model configuration considered on validation data."""
+
+    name: str
+    parameters: dict[str, Any]
+    estimator: Pipeline
+
+
+def prepare_model_splits(
+    panel: pd.DataFrame,
+    *,
+    train_end: str = "2024-12-31",
+    validation_end: str = "2025-12-31",
+    quantile: float = 0.90,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Build the target/features and return complete chronological model frames."""
+    targeted = add_training_target(panel, train_end=train_end, quantile=quantile)
+    featured = add_model_features(targeted)
+    complete = featured.dropna(subset=[*FEATURE_COLUMNS, TARGET_COLUMN]).copy()
+    return chronological_split(
+        complete,
+        train_end=train_end,
+        validation_end=validation_end,
+    )
+
+
+def split_xy(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Return predictors and binary target with a stable column order."""
+    missing = sorted(set([*FEATURE_COLUMNS, TARGET_COLUMN]) - set(frame.columns))
+    if missing:
+        raise ValueError(f"Model frame is missing columns: {missing}")
+    return frame.loc[:, FEATURE_COLUMNS], frame[TARGET_COLUMN].astype("int8")
+
+
+def _preprocessor() -> ColumnTransformer:
+    numeric = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+        ]
+    )
+    categorical = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("one_hot", OneHotEncoder(handle_unknown="ignore")),
+        ]
+    )
+    return ColumnTransformer(
+        transformers=[
+            ("numeric", numeric, list(NUMERIC_FEATURES)),
+            ("categorical", categorical, list(CATEGORICAL_FEATURES)),
+        ]
+    )
+
+
+def available_models() -> tuple[str, ...]:
+    """Return model names supported by the current repository version."""
+    return ("dummy",)
+
+
+def model_candidates(model_name: str, *, random_state: int = 42) -> list[ModelCandidate]:
+    """Return the validation candidates for one requested model family."""
+    del random_state  # Retained in the public interface for later stochastic models.
+    if model_name != "dummy":
+        raise ValueError(
+            f"Unknown model '{model_name}'. Available models: {available_models()}"
+        )
+
+    parameters = {"strategy": "prior"}
+    estimator = Pipeline(
+        steps=[
+            ("preprocessor", _preprocessor()),
+            ("classifier", DummyClassifier(**parameters)),
+        ]
+    )
+    return [ModelCandidate(name="dummy_prior", parameters=parameters, estimator=estimator)]

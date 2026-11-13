@@ -5,9 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
@@ -103,7 +105,7 @@ def _preprocessor() -> ColumnTransformer:
 
 def available_models() -> tuple[str, ...]:
     """Return model names supported by the current repository version."""
-    return ("dummy", "logistic")
+    return ("dummy", "logistic", "random_forest")
 
 
 def model_candidates(model_name: str, *, random_state: int = 42) -> list[ModelCandidate]:
@@ -151,6 +153,70 @@ def model_candidates(model_name: str, *, random_state: int = 42) -> list[ModelCa
                 )
         return candidates
 
+    if model_name == "random_forest":
+        configurations = (
+            {"max_depth": 10, "min_samples_leaf": 10},
+            {"max_depth": 16, "min_samples_leaf": 10},
+            {"max_depth": 16, "min_samples_leaf": 5},
+        )
+        candidates = []
+        for configuration in configurations:
+            parameters = {
+                "n_estimators": 200,
+                "max_features": "sqrt",
+                "class_weight": "balanced_subsample",
+                "n_jobs": -1,
+                "random_state": random_state,
+                **configuration,
+            }
+            estimator = Pipeline(
+                steps=[
+                    ("preprocessor", _preprocessor()),
+                    ("classifier", RandomForestClassifier(**parameters)),
+                ]
+            )
+            candidates.append(
+                ModelCandidate(
+                    name=(
+                        f"random_forest_depth_{parameters['max_depth']}"
+                        f"_leaf_{parameters['min_samples_leaf']}"
+                    ),
+                    parameters=parameters,
+                    estimator=estimator,
+                )
+            )
+        return candidates
+
     raise ValueError(
         f"Unknown model '{model_name}'. Available models: {available_models()}"
+    )
+
+
+def feature_effects(estimator: Pipeline) -> pd.DataFrame:
+    """Return coefficients or tree importances using transformed feature names."""
+    preprocessor = estimator.named_steps["preprocessor"]
+    classifier = estimator.named_steps["classifier"]
+    names = preprocessor.get_feature_names_out()
+
+    if hasattr(classifier, "coef_"):
+        effects = np.asarray(classifier.coef_).reshape(-1)
+        effect_type = "coefficient"
+    elif hasattr(classifier, "feature_importances_"):
+        effects = np.asarray(classifier.feature_importances_).reshape(-1)
+        effect_type = "importance"
+    else:
+        return pd.DataFrame(columns=["feature", "effect", "absolute_effect", "effect_type"])
+
+    if len(names) != len(effects):
+        raise AssertionError("Feature names and model effects do not have equal length.")
+    table = pd.DataFrame(
+        {
+            "feature": names,
+            "effect": effects,
+            "absolute_effect": np.abs(effects),
+            "effect_type": effect_type,
+        }
+    )
+    return table.sort_values("absolute_effect", ascending=False, kind="stable").reset_index(
+        drop=True
     )

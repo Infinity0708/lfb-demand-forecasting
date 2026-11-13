@@ -72,10 +72,21 @@ Run only Logistic Regression while developing or reviewing that model:
 python scripts/train_compare_models.py --models logistic
 ```
 
+Run only Random Forest:
+
+```bash
+python scripts/train_compare_models.py --models random_forest
+```
+
 The fitted model is written to `outputs/models/`, while comparison metrics and
 row-level validation/test predictions are written to `outputs/`. These generated
 files are deliberately excluded from Git because they can be reproduced from the
 official raw data and versioned code.
+
+The same run also writes `feature_effects_logistic.csv` and
+`feature_effects_random_forest.csv`. These make the model comparison explainable:
+the first contains signed Logistic Regression coefficients and the second contains
+Random Forest feature importances.
 
 ## Modelling design
 
@@ -86,6 +97,7 @@ official raw data and versioned code.
 - Baseline: `DummyClassifier`
 - Formal models: Logistic Regression and Random Forest
 - Logistic Regression validation grid: `C` in `{0.1, 1.0}` with and without balanced class weights
+- Random Forest validation grid: three deliberately small depth/leaf-size combinations with 200 trees
 - Primary metric: average precision (PR AUC)
 - Supporting evidence: ROC AUC, precision, recall, F1, confusion matrices, feature importance and error analysis
 

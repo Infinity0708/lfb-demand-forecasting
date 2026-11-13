@@ -22,6 +22,7 @@ from lfb_demand.evaluation import (
 )
 from lfb_demand.modeling import (
     available_models,
+    feature_effects,
     model_candidates,
     prepare_model_splits,
     split_xy,
@@ -134,6 +135,14 @@ def main() -> None:
             )
 
         joblib.dump(best_estimator, args.output_dir / "models" / f"{model_name}.joblib")
+        effects = feature_effects(best_estimator)
+        if not effects.empty:
+            effects.to_csv(
+                args.output_dir / f"feature_effects_{model_name}.csv",
+                index=False,
+            )
+            print("  strongest feature effects")
+            print(effects.head(10).round(4).to_string(index=False))
 
     comparison = pd.DataFrame(result_rows)
     candidates = pd.DataFrame(candidate_rows)

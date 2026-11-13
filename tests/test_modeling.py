@@ -30,7 +30,7 @@ def test_dummy_model_is_available_and_can_fit() -> None:
 
     fitted = candidate.estimator.fit(features, target)
 
-    assert available_models() == ("dummy", "logistic")
+    assert available_models() == ("dummy", "logistic", "random_forest")
     assert fitted.predict_proba(features).shape == (rows, 2)
 
 
@@ -43,3 +43,15 @@ def test_logistic_grid_contains_weighted_and_unweighted_candidates() -> None:
         None,
         "balanced",
     }
+
+
+def test_random_forest_grid_is_small_and_reproducible() -> None:
+    candidates = model_candidates("random_forest", random_state=7)
+
+    assert len(candidates) == 3
+    assert {candidate.parameters["max_depth"] for candidate in candidates} == {10, 16}
+    assert {candidate.parameters["min_samples_leaf"] for candidate in candidates} == {
+        5,
+        10,
+    }
+    assert {candidate.parameters["random_state"] for candidate in candidates} == {7}

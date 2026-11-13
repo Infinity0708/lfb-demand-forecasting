@@ -66,6 +66,12 @@ Run the currently available model comparison and print the results:
 python scripts/train_compare_models.py
 ```
 
+Run only Logistic Regression while developing or reviewing that model:
+
+```bash
+python scripts/train_compare_models.py --models logistic
+```
+
 The fitted model is written to `outputs/models/`, while comparison metrics and
 row-level validation/test predictions are written to `outputs/`. These generated
 files are deliberately excluded from Git because they can be reproduced from the
@@ -79,6 +85,7 @@ official raw data and versioned code.
 - Target: daily incidents strictly above the station ground's training-period 90th percentile
 - Baseline: `DummyClassifier`
 - Formal models: Logistic Regression and Random Forest
+- Logistic Regression validation grid: `C` in `{0.1, 1.0}` with and without balanced class weights
 - Primary metric: average precision (PR AUC)
 - Supporting evidence: ROC AUC, precision, recall, F1, confusion matrices, feature importance and error analysis
 

@@ -33,10 +33,14 @@ Official source: <https://data.london.gov.uk/dataset/london-fire-brigade-inciden
 ├── notebooks/
 │   └── LFB_next_day_demand.ipynb
 ├── scripts/
-│   └── build_panel.py
+│   ├── build_panel.py
+│   └── train_compare_models.py
 ├── src/lfb_demand/
 │   ├── data.py
-│   └── features.py
+│   ├── evaluation.py
+│   ├── features.py
+│   └── modeling.py
+├── outputs/         # generated metrics, predictions and fitted models (not committed)
 └── tests/
 ```
 
@@ -51,7 +55,21 @@ python -m pip install -r requirements.txt
 ```
 
 Build the processed daily panel:
+
+```bash
 python scripts/build_panel.py --raw-dir data/raw --output data/processed/station_daily_panel.csv
+```
+
+Run the currently available model comparison and print the results:
+
+```bash
+python scripts/train_compare_models.py
+```
+
+The fitted model is written to `outputs/models/`, while comparison metrics and
+row-level validation/test predictions are written to `outputs/`. These generated
+files are deliberately excluded from Git because they can be reproduced from the
+official raw data and versioned code.
 
 ## Modelling design
 

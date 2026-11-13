@@ -30,5 +30,16 @@ def test_dummy_model_is_available_and_can_fit() -> None:
 
     fitted = candidate.estimator.fit(features, target)
 
-    assert available_models() == ("dummy",)
+    assert available_models() == ("dummy", "logistic")
     assert fitted.predict_proba(features).shape == (rows, 2)
+
+
+def test_logistic_grid_contains_weighted_and_unweighted_candidates() -> None:
+    candidates = model_candidates("logistic", random_state=7)
+
+    assert len(candidates) == 4
+    assert {candidate.parameters["C"] for candidate in candidates} == {0.1, 1.0}
+    assert {candidate.parameters["class_weight"] for candidate in candidates} == {
+        None,
+        "balanced",
+    }

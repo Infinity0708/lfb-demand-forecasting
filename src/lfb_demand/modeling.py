@@ -9,6 +9,7 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.dummy import DummyClassifier
 from sklearn.impute import SimpleImputer
+from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
@@ -102,22 +103,54 @@ def _preprocessor() -> ColumnTransformer:
 
 def available_models() -> tuple[str, ...]:
     """Return model names supported by the current repository version."""
-    return ("dummy",)
+    return ("dummy", "logistic")
 
 
 def model_candidates(model_name: str, *, random_state: int = 42) -> list[ModelCandidate]:
     """Return the validation candidates for one requested model family."""
-    del random_state  # Retained in the public interface for later stochastic models.
-    if model_name != "dummy":
-        raise ValueError(
-            f"Unknown model '{model_name}'. Available models: {available_models()}"
+    if model_name == "dummy":
+        parameters = {"strategy": "prior"}
+        estimator = Pipeline(
+            steps=[
+                ("preprocessor", _preprocessor()),
+                ("classifier", DummyClassifier(**parameters)),
+            ]
         )
-
-    parameters = {"strategy": "prior"}
-    estimator = Pipeline(
-        steps=[
-            ("preprocessor", _preprocessor()),
-            ("classifier", DummyClassifier(**parameters)),
+        return [
+            ModelCandidate(
+                name="dummy_prior",
+                parameters=parameters,
+                estimator=estimator,
+            )
         ]
+
+    if model_name == "logistic":
+        candidates: list[ModelCandidate] = []
+        for regularisation in (0.1, 1.0):
+            for class_weight in (None, "balanced"):
+                parameters = {
+                    "C": regularisation,
+                    "class_weight": class_weight,
+                    "max_iter": 1_000,
+                    "solver": "liblinear",
+                    "random_state": random_state,
+                }
+                estimator = Pipeline(
+                    steps=[
+                        ("preprocessor", _preprocessor()),
+                        ("classifier", LogisticRegression(**parameters)),
+                    ]
+                )
+                weight_label = "balanced" if class_weight else "unweighted"
+                candidates.append(
+                    ModelCandidate(
+                        name=f"logistic_c_{regularisation:g}_{weight_label}",
+                        parameters=parameters,
+                        estimator=estimator,
+                    )
+                )
+        return candidates
+
+    raise ValueError(
+        f"Unknown model '{model_name}'. Available models: {available_models()}"
     )
-    return [ModelCandidate(name="dummy_prior", parameters=parameters, estimator=estimator)]

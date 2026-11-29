@@ -27,7 +27,7 @@ def add_training_target(
     frame = panel.copy()
     frame["date"] = pd.to_datetime(frame["date"], errors="raise").dt.normalize()
     cutoff = pd.Timestamp(train_end).normalize()
-    training = frame.loc[frame["date"].le(cutoff)]
+    training = frame.loc[frame["date"].le(cutoff)].dropna(subset=["daily_incidents"])
     if training.empty:
         raise ValueError("No observations fall in the requested training period.")
 
@@ -39,8 +39,10 @@ def add_training_target(
         )
         raise ValueError(f"No training threshold is available for: {missing_stations}")
 
-    frame["high_demand"] = (
-        frame["daily_incidents"].gt(frame["high_demand_threshold"]).astype("int8")
+    frame["high_demand"] = np.where(
+        frame["daily_incidents"].isna(),
+        np.nan,
+        frame["daily_incidents"].gt(frame["high_demand_threshold"]).astype(float),
     )
     return frame
 
@@ -58,39 +60,42 @@ def add_model_features(
 
     frame["day_of_week"] = frame["date"].dt.dayofweek.astype("int8")
     frame["month"] = frame["date"].dt.month.astype("int8")
-    frame["is_weekend"] = frame["day_of_week"].isin([5, 6]).astype("int8")
-
     station_counts = frame.groupby("station_ground", sort=False)["daily_incidents"]
     for lag in lags:
         if lag < 1:
             raise ValueError("Every lag must be at least one day.")
-        frame[f"incidents_lag_{lag}"] = station_counts.shift(lag)
+        frame[f"lag_{lag}"] = station_counts.shift(lag)
 
     for window in rolling_windows:
         if window < 2:
             raise ValueError("Rolling windows must contain at least two days.")
-        frame[f"incidents_roll_mean_{window}"] = frame.groupby(
-            "station_ground", sort=False
-        )["daily_incidents"].transform(
-            lambda values: values.shift(1).rolling(window, min_periods=window).mean()
+        previous = station_counts.shift(1)
+        previous_grouped = previous.groupby(frame["station_ground"])
+        frame[f"roll_mean_{window}"] = previous_grouped.transform(
+            lambda values: values.rolling(window, min_periods=window).mean()
         )
-        frame[f"incidents_roll_std_{window}"] = frame.groupby(
-            "station_ground", sort=False
-        )["daily_incidents"].transform(
-            lambda values: values.shift(1).rolling(window, min_periods=window).std()
+        frame[f"roll_std_{window}"] = previous_grouped.transform(
+            lambda values: values.rolling(window, min_periods=window).std()
         )
 
-    denominator = frame["daily_incidents"].replace(0, np.nan)
+    previous = station_counts.shift(1)
+    denominator = previous.groupby(frame["station_ground"]).transform(
+        lambda values: values.rolling(28, min_periods=28).sum()
+    )
     share_sources = {
-        "fire_incidents": "fire_share_lag_1",
-        "false_alarm_incidents": "false_alarm_share_lag_1",
-        "special_service_incidents": "special_service_share_lag_1",
+        "fire_incidents": "prop_fire_28",
+        "false_alarm_incidents": "prop_false_alarm_28",
+        "special_service_incidents": "prop_special_service_28",
     }
     for source_column, output_column in share_sources.items():
         if source_column not in frame:
             raise ValueError(f"Missing composition column: {source_column}")
-        current_share = frame[source_column].div(denominator).fillna(0.0)
-        frame[output_column] = current_share.groupby(frame["station_ground"]).shift(1)
+        numerator = frame.groupby("station_ground", sort=False)[source_column].shift(1)
+        numerator = numerator.groupby(frame["station_ground"]).transform(
+            lambda values: values.rolling(28, min_periods=28).sum()
+        )
+        frame[output_column] = numerator.div(denominator.where(denominator.gt(0)))
+        frame.loc[denominator.eq(0), output_column] = 0.0
 
     return frame
 

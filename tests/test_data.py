@@ -40,3 +40,36 @@ def test_daily_panel_counts_unique_incidents() -> None:
     assert panel.loc[0, "fire_incidents"] == 1
     assert panel.loc[0, "false_alarm_incidents"] == 1
 
+
+def test_missing_incident_group_is_retained_as_other() -> None:
+    incidents = pd.DataFrame(
+        {
+            "IncidentNumber": ["A", "B"],
+            "DateOfCall": pd.to_datetime(["2022-01-01", "2022-01-01"]),
+            "IncidentGroup": ["Fire", pd.NA],
+            "IncidentStationGround": ["Alpha", "Alpha"],
+        }
+    )
+
+    panel = build_daily_panel(incidents)
+
+    assert panel.loc[0, "daily_incidents"] == 2
+    assert panel.loc[0, "fire_incidents"] == 1
+    assert panel.loc[0, "other_incidents"] == 1
+
+
+def test_source_wide_missing_date_stays_unknown() -> None:
+    incidents = pd.DataFrame(
+        {
+            "IncidentNumber": ["A", "B"],
+            "DateOfCall": pd.to_datetime(["2022-01-01", "2022-01-03"]),
+            "IncidentGroup": ["Fire", "Fire"],
+            "IncidentStationGround": ["Alpha", "Alpha"],
+        }
+    )
+
+    panel = build_daily_panel(incidents, start_date="2022-01-01", end_date="2022-01-03")
+    missing_day = panel.loc[panel["date"].eq(pd.Timestamp("2022-01-02"))].iloc[0]
+
+    assert pd.isna(missing_day["daily_incidents"])
+

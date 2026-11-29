@@ -33,8 +33,8 @@ def test_lag_one_never_uses_target_day_count() -> None:
     targeted = add_training_target(_panel([2, 5, 9, 4]), train_end="2022-01-03", quantile=0.5)
     featured = add_model_features(targeted, lags=(1,), rolling_windows=(2,))
 
-    assert pd.isna(featured.loc[0, "incidents_lag_1"])
-    assert featured.loc[1, "incidents_lag_1"] == 2
-    assert featured.loc[2, "incidents_lag_1"] == 5
-    assert featured.loc[3, "incidents_roll_mean_2"] == 7
+    assert pd.isna(featured.loc[0, "lag_1"])
+    assert featured.loc[1, "lag_1"] == 2
+    assert featured.loc[2, "lag_1"] == 5
+    assert featured.loc[3, "roll_mean_2"] == 7
 

@@ -84,7 +84,7 @@ def main() -> None:
 
     for model_name in args.models:
         print(f"\nSelecting {model_name} configuration on validation data")
-        fitted_candidates = []
+        best = None
         for candidate in model_candidates(model_name, random_state=args.random_state):
             estimator = candidate.estimator.fit(x_train, y_train)
             validation_scores = positive_class_scores(estimator, x_validation)
@@ -97,13 +97,11 @@ def main() -> None:
                     "validation_average_precision": validation_ap,
                 }
             )
-            fitted_candidates.append((validation_ap, candidate, estimator, validation_scores))
+            if best is None or validation_ap > best[0]:
+                best = (validation_ap, candidate, estimator, validation_scores)
             print(f"  {candidate.name}: validation AP={validation_ap:.4f}")
 
-        _, best_candidate, best_estimator, validation_scores = max(
-            fitted_candidates,
-            key=lambda item: item[0],
-        )
+        _, best_candidate, best_estimator, validation_scores = best
         threshold, validation_f1 = select_f1_threshold(y_validation, validation_scores)
         print(
             f"  selected={best_candidate.name} | threshold={threshold:.4f} "
@@ -122,6 +120,8 @@ def main() -> None:
                     "candidate": best_candidate.name,
                     "parameters": json.dumps(best_candidate.parameters, sort_keys=True),
                     "split": split_name,
+                    "average_precision_lift": metrics["average_precision"] / truth.mean(),
+                    "alerts_per_day": (scores >= threshold).sum() / frame["date"].nunique(),
                     **metrics,
                 }
             )
@@ -144,6 +144,33 @@ def main() -> None:
             print("  strongest feature effects")
             print(effects.head(10).round(4).to_string(index=False))
 
+    if set(args.models) == set(available_models()):
+        rule_threshold = 1.0 + 1e-12
+        for split_name, frame, truth in (
+            ("validation", validation, y_validation),
+            ("test", test, y_test),
+        ):
+            rule_scores = (
+                frame["lag_1"] / frame["high_demand_threshold"].clip(lower=0.5)
+            ).to_numpy()
+            rule_metrics = binary_metrics(
+                truth,
+                rule_scores,
+                threshold=rule_threshold,
+                probability_scores=False,
+            )
+            result_rows.append(
+                {
+                    "model": "persistence_rule",
+                    "candidate": "yesterday_above_station_p90",
+                    "parameters": json.dumps({"threshold": "> 1"}),
+                    "split": split_name,
+                    "average_precision_lift": rule_metrics["average_precision"] / truth.mean(),
+                    "alerts_per_day": (rule_scores >= rule_threshold).sum() / frame["date"].nunique(),
+                    **rule_metrics,
+                }
+            )
+
     comparison = pd.DataFrame(result_rows)
     candidates = pd.DataFrame(candidate_rows)
     comparison.to_csv(args.output_dir / "model_comparison.csv", index=False)
@@ -153,11 +180,14 @@ def main() -> None:
         "model",
         "split",
         "average_precision",
+        "average_precision_lift",
         "roc_auc",
+        "brier",
         "precision",
         "recall",
         "f1",
         "threshold",
+        "alerts_per_day",
     ]
     print("\nModel comparison")
     print(comparison[display_columns].round(4).to_string(index=False))

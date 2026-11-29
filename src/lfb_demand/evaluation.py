@@ -6,8 +6,10 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import (
     average_precision_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
+    precision_recall_curve,
     precision_score,
     recall_score,
     roc_auc_score,
@@ -36,23 +38,15 @@ def select_f1_threshold(
     if not np.isfinite(probabilities).all():
         raise ValueError("scores contain non-finite values.")
 
-    score_quantiles = np.quantile(probabilities, np.linspace(0.01, 0.99, 99))
-    candidates = np.unique(
-        np.clip(np.concatenate(([0.0, 0.5, 1.0], score_quantiles)), 0.0, 1.0)
+    precision, recall, thresholds = precision_recall_curve(truth, probabilities)
+    f1_values = np.divide(
+        2 * precision[:-1] * recall[:-1],
+        precision[:-1] + recall[:-1],
+        out=np.zeros_like(thresholds),
+        where=(precision[:-1] + recall[:-1]) > 0,
     )
-
-    ranked: list[tuple[float, float, float]] = []
-    for threshold in candidates:
-        predictions = (probabilities >= threshold).astype(int)
-        ranked.append(
-            (
-                f1_score(truth, predictions, zero_division=0),
-                recall_score(truth, predictions, zero_division=0),
-                float(threshold),
-            )
-        )
-    best_f1, _, best_threshold = max(ranked, key=lambda item: (item[0], item[1], item[2]))
-    return best_threshold, best_f1
+    best = int(np.argmax(f1_values))
+    return float(thresholds[best]), float(f1_values[best])
 
 
 def binary_metrics(
@@ -60,6 +54,7 @@ def binary_metrics(
     scores: np.ndarray,
     *,
     threshold: float,
+    probability_scores: bool = True,
 ) -> dict[str, float | int]:
     """Calculate ranking and threshold metrics, including confusion-matrix counts."""
     truth = np.asarray(y_true, dtype=int)
@@ -72,6 +67,7 @@ def binary_metrics(
         "positive_rate": float(truth.mean()),
         "average_precision": float(average_precision_score(truth, probabilities)),
         "roc_auc": float(roc_auc),
+        "brier": float(brier_score_loss(truth, probabilities)) if probability_scores else np.nan,
         "threshold": float(threshold),
         "precision": float(precision_score(truth, predictions, zero_division=0)),
         "recall": float(recall_score(truth, predictions, zero_division=0)),

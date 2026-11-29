@@ -50,6 +50,7 @@ def audit_incidents(frame: pd.DataFrame) -> pd.DataFrame:
         ("missing_incident_number_rows", int((incident_numbers.isna() | incident_numbers.eq("")).sum())),
         ("duplicate_incident_number_rows", int(incident_numbers.duplicated(keep=False).sum())),
         ("missing_station_ground_rows", int((station_grounds.isna() | station_grounds.eq("")).sum())),
+        ("missing_incident_group_rows", int(incident_groups.isna().sum())),
         (
             "unexpected_incident_group_rows",
             int((~incident_groups.isin(EXPECTED_INCIDENT_GROUPS) & incident_groups.notna()).sum()),
@@ -90,8 +91,10 @@ def load_and_clean_incidents(
     )
     cleaned["DateOfCall"] = pd.to_datetime(cleaned["DateOfCall"], errors="coerce").dt.normalize()
 
+    # A missing group label does not invalidate an otherwise usable incident. It is
+    # retained and reconciled to ``other_incidents`` in the daily panel.
     cleaned = cleaned.dropna(
-        subset=["IncidentNumber", "DateOfCall", "IncidentGroup", "IncidentStationGround"]
+        subset=["IncidentNumber", "DateOfCall", "IncidentStationGround"]
     )
     cleaned = cleaned.loc[
         cleaned["IncidentNumber"].ne("") & cleaned["IncidentStationGround"].ne("")
@@ -148,7 +151,8 @@ def build_daily_panel(
         .rename("daily_incidents")
     )
     group_counts = (
-        incidents.groupby(["DateOfCall", "IncidentStationGround", "IncidentGroup"])[
+        incidents.dropna(subset=["IncidentGroup"])
+        .groupby(["DateOfCall", "IncidentStationGround", "IncidentGroup"])[
             "IncidentNumber"
         ]
         .nunique()
@@ -179,14 +183,20 @@ def build_daily_panel(
         "special_service_incidents",
         "other_incidents",
     ]
-    panel[count_columns] = panel[count_columns].astype("int64")
+    panel[count_columns] = panel[count_columns].astype("float64")
+
+    # An absent date across the whole source is unknown, not a genuine London-wide
+    # zero. Keeping it missing prevents false zero observations from entering lags.
+    covered_dates = pd.DatetimeIndex(incidents["DateOfCall"].dropna().unique())
+    source_gap_dates = pd.date_range(first_date, last_date, freq="D").difference(covered_dates)
+    panel.loc[panel["date"].isin(source_gap_dates), count_columns] = pd.NA
 
     expected_rows = len(pd.date_range(first_date, last_date, freq="D")) * len(stations)
     if len(panel) != expected_rows:
         raise AssertionError("Daily panel is not a complete date by station-ground grid.")
     if panel.duplicated(["date", "station_ground"]).any():
         raise AssertionError("Daily panel keys must be unique.")
-    if (panel[count_columns] < 0).any().any():
+    if (panel[count_columns].dropna() < 0).any().any():
         raise AssertionError("Incident counts must not be negative.")
 
     return panel

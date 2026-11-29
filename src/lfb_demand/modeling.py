@@ -23,18 +23,17 @@ from lfb_demand.features import (
 
 
 NUMERIC_FEATURES = (
-    "incidents_lag_1",
-    "incidents_lag_7",
-    "incidents_lag_14",
-    "incidents_lag_28",
-    "incidents_roll_mean_7",
-    "incidents_roll_std_7",
-    "incidents_roll_mean_28",
-    "incidents_roll_std_28",
-    "fire_share_lag_1",
-    "false_alarm_share_lag_1",
-    "special_service_share_lag_1",
-    "is_weekend",
+    "lag_1",
+    "lag_7",
+    "lag_14",
+    "lag_28",
+    "roll_mean_7",
+    "roll_std_7",
+    "roll_mean_28",
+    "roll_std_28",
+    "prop_fire_28",
+    "prop_false_alarm_28",
+    "prop_special_service_28",
 )
 
 CATEGORICAL_FEATURES = (
@@ -155,16 +154,16 @@ def model_candidates(model_name: str, *, random_state: int = 42) -> list[ModelCa
 
     if model_name == "random_forest":
         configurations = (
-            {"max_depth": 10, "min_samples_leaf": 10},
-            {"max_depth": 16, "min_samples_leaf": 10},
-            {"max_depth": 16, "min_samples_leaf": 5},
+            {"max_depth": 10, "min_samples_leaf": 10, "class_weight": "balanced_subsample"},
+            {"max_depth": 16, "min_samples_leaf": 10, "class_weight": "balanced_subsample"},
+            {"max_depth": 16, "min_samples_leaf": 5, "class_weight": "balanced_subsample"},
+            {"max_depth": None, "min_samples_leaf": 100, "class_weight": None},
         )
         candidates = []
         for configuration in configurations:
             parameters = {
                 "n_estimators": 200,
                 "max_features": "sqrt",
-                "class_weight": "balanced_subsample",
                 "n_jobs": -1,
                 "random_state": random_state,
                 **configuration,

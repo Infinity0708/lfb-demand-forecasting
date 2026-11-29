@@ -18,7 +18,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--raw-dir", type=Path, required=True, help="Directory containing official Excel files")
     parser.add_argument("--output", type=Path, required=True, help="Destination CSV path")
     parser.add_argument("--start-date", default="2022-01-01")
-    parser.add_argument("--end-date", default=None)
+    parser.add_argument("--end-date", default="2026-09-30")
     return parser.parse_args()
 
 
@@ -45,6 +45,10 @@ def main() -> None:
     print(f"\nClean incidents: {len(incidents):,}")
     print(f"Station grounds: {panel['station_ground'].nunique():,}")
     print(f"Panel rows: {len(panel):,}")
+    print(
+        "Source-wide gap dates:",
+        ", ".join(str(day.date()) for day in panel.loc[panel["daily_incidents"].isna(), "date"].drop_duplicates()),
+    )
     print(f"Saved: {destination}")
 
 
